@@ -5,8 +5,14 @@ import { fastifyPlugin } from 'fastify-plugin';
 import { objectService } from '../../storage/object-service/index.js';
 
 import { AJV_OPTIONS } from './constants.js';
-import type { Resource, ResourceRelationsTransformParams, ResourceService } from './types.js';
-import { getResourceOutgoingRelationsArgs } from './utils/index.js';
+import type { Resource, ResourceService, ResourceTransformParams } from './types.js';
+import {
+  getResourceOutgoingRelationsArgs,
+  RESOURCE_RELATION_IDENTIFIERS_ONLY,
+  rehydrateResourcePayload,
+  splitResourcePayload,
+  validateResourcePayload,
+} from './utils/index.js';
 
 const resourceService: FastifyPluginAsync = async (fastify) => {
   fastify.register(objectService);
@@ -14,61 +20,72 @@ const resourceService: FastifyPluginAsync = async (fastify) => {
   const ajv = new Ajv(AJV_OPTIONS);
   addFormats.default(ajv);
 
-  const transformRelations = async (params: ResourceRelationsTransformParams) => {
-    const { resource } = params;
+  const transformRelations = async (params: ResourceTransformParams) => {
+    const { resource, relations: requestedRelations } = params;
 
-    if (!('outgoingRelations' in resource)) return undefined;
+    if (!requestedRelations?.length) return undefined;
 
-    const relationsObject: Resource['relations'] = {};
+    const { outgoingRelations } = resource;
+    if (!outgoingRelations?.length) return undefined;
 
-    for (const relation of resource.outgoingRelations) {
-      relationsObject[relation.name] = relation.targetResource
-        ? await transformResource({ ...params, resource: relation.targetResource })
-        : null;
+    const relationsObject: Record<string, Resource> = {};
+
+    for (const relation of outgoingRelations) {
+      if (!requestedRelations.includes(relation.name)) continue;
+
+      // The deepest loaded level carries relation identifiers only, so there is nothing to expand there.
+      const { targetResource } = relation;
+      if (!targetResource) continue;
+
+      relationsObject[relation.name] = await transformResource({ ...params, resource: targetResource });
     }
 
-    return relationsObject;
+    return Object.keys(relationsObject).length ? relationsObject : undefined;
   };
 
   const transformResource: ResourceService['transformResource'] = async (params) => {
-    const { resource } = params;
+    const { outgoingRelations, objects: databaseObjects, ...resource } = params.resource;
 
-    const objects = await (async () => {
-      if ('objects' in resource) {
-        return await Promise.all(resource.objects.map(fastify.objectService.transformObject));
-      }
-
-      return undefined;
-    })();
+    const objects = databaseObjects
+      ? await Promise.all(databaseObjects.map(fastify.objectService.transformObject))
+      : undefined;
 
     const relations = await transformRelations(params);
-    const outgoingRelations = undefined;
 
-    return { ...resource, objects, relations, outgoingRelations };
+    return {
+      ...resource,
+      payload: rehydrateResourcePayload(params.resource),
+      objects,
+      relations,
+    };
   };
 
   const readResource: ResourceService['readResource'] = async (params) => {
     const resource = await fastify.database.resource.findUniqueOrThrow({
       where: { id: params.resourceId },
       include: {
-        objects: params.include?.objects,
-        outgoingRelations: params.relations ? getResourceOutgoingRelationsArgs(params.relations) : false,
+        objects: Boolean(params.include?.objects),
+        outgoingRelations: params.relations?.length
+          ? getResourceOutgoingRelationsArgs()
+          : RESOURCE_RELATION_IDENTIFIERS_ONLY,
       },
     });
 
-    return await transformResource({ resource });
+    return await transformResource({ resource, relations: params.relations });
   };
 
   const readResourceList: ResourceService['readResourceList'] = async (params) => {
     const resources = await fastify.database.resource.findMany({
       where: { ...params.where, collectionId: params.collectionId },
       include: {
-        objects: params.include?.objects,
-        outgoingRelations: params.relations ? getResourceOutgoingRelationsArgs(params.relations) : false,
+        objects: Boolean(params.include?.objects),
+        outgoingRelations: params.relations?.length
+          ? getResourceOutgoingRelationsArgs()
+          : RESOURCE_RELATION_IDENTIFIERS_ONLY,
       },
     });
 
-    return await Promise.all(resources.map((resource) => transformResource({ resource })));
+    return await Promise.all(resources.map((resource) => transformResource({ resource, relations: params.relations })));
   };
 
   const createResource: ResourceService['createResource'] = async (data) => {
@@ -76,83 +93,54 @@ const resourceService: FastifyPluginAsync = async (fastify) => {
       where: { id: data.collectionId },
     });
 
-    if (collection.schema) {
-      const validate = ajv.compile(collection.schema);
-      const isValidPayload = validate(data.payload);
+    validateResourcePayload(ajv, collection.schema, data.payload);
 
-      if (!isValidPayload) {
-        throw validate.errors;
-      }
-    }
-
-    const relationsToCreate = collection.schema
-      ? Object.entries(collection.schema.properties)
-          .filter(([property, propertySchema]) => {
-            return propertySchema['x-type'] === 'resource';
-          })
-          .map(([property]) => {
-            return {
-              name: property,
-              targetResourceId: data.payload[property] as string,
-            };
-          })
-      : [];
+    const { payload, relations } = splitResourcePayload(data.payload, collection.schema);
 
     const createdResource = await fastify.database.resource.create({
       data: {
-        ...data,
-        outgoingRelations: { createMany: { data: relationsToCreate } },
+        collectionId: data.collectionId,
+        payload,
+        ...(relations.length ? { outgoingRelations: { createMany: { data: relations } } } : {}),
       },
+      include: { outgoingRelations: true },
     });
 
-    return createdResource;
+    return await transformResource({ resource: createdResource });
   };
 
   const updateResource: ResourceService['updateResource'] = async (resourceId, data) => {
     const resource = await fastify.database.resource.findUniqueOrThrow({
       where: { id: resourceId },
-      include: { collection: true, outgoingRelations: true },
+      include: { collection: true },
     });
 
     const collection = resource.collection;
 
-    if (collection.schema) {
-      const validate = ajv.compile(collection.schema);
-      const isValidPayload = validate(data.payload);
+    validateResourcePayload(ajv, collection.schema, data.payload);
 
-      if (!isValidPayload) {
-        throw validate.errors;
-      }
-    }
+    const { payload, relations } = splitResourcePayload(data.payload, collection.schema);
 
-    const relationsToCreate = collection.schema
-      ? Object.entries(collection.schema.properties)
-          .filter(([property, propertySchema]) => {
-            return (
-              propertySchema['x-type'] === 'resource' && !resource.outgoingRelations.find((r) => r.name === property)
-            );
-          })
-          .map(([property]) => {
-            return { name: property, resourceId: resource.id, targetResourceId: data.payload[property] as string };
-          })
-      : [];
-
-    const relationsToUpdate = resource.outgoingRelations.filter((relation) => {
-      return relation.targetResourceId !== data.payload[relation.name];
-    });
-
-    const [updatedResource] = await fastify.database.$transaction([
-      fastify.database.resource.update({ where: { id: resourceId }, data: data }),
-      fastify.database.resourceRelation.createMany({ data: relationsToCreate }),
-      ...relationsToUpdate.map((relation) =>
-        fastify.database.resourceRelation.update({
-          where: { id: relation.id },
-          data: { targetResourceId: data.payload[relation.name] as Resource['id'] },
-        }),
-      ),
+    // Relation rows are the single source of truth: replace them wholesale instead of
+    // reconciling them against the payload.
+    await fastify.database.$transaction([
+      fastify.database.resource.update({ where: { id: resourceId }, data: { payload } }),
+      fastify.database.resourceRelation.deleteMany({ where: { resourceId } }),
+      ...(relations.length
+        ? [
+            fastify.database.resourceRelation.createMany({
+              data: relations.map((relation) => ({ ...relation, resourceId })),
+            }),
+          ]
+        : []),
     ]);
 
-    return updatedResource;
+    const updatedResource = await fastify.database.resource.findUniqueOrThrow({
+      where: { id: resourceId },
+      include: { outgoingRelations: true },
+    });
+
+    return await transformResource({ resource: updatedResource });
   };
 
   fastify.decorate<ResourceService>('resourceService', {

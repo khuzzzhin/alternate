@@ -52,13 +52,16 @@ model ResourceRelation {
   id   String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name String @db.VarChar(64)
 
-  resource   Resource? @relation("Resource", fields: [resourceId], references: [id])
-  resourceId String?   @db.Uuid
+  resource   Resource @relation("Resource", fields: [resourceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  resourceId String   @db.Uuid
 
-  targetResource   Resource? @relation("TargetResource", fields: [targetResourceId], references: [id])
-  targetResourceId String?   @db.Uuid
+  targetResource   Resource @relation("TargetResource", fields: [targetResourceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  targetResourceId String   @db.Uuid
 
-  @@unique([resourceId, targetResourceId])
+  /// A resource can hold at most one target per relation name (references are single-valued).
+  @@unique([resourceId, name])
+  /// Supports reverse lookups: "which resources reference this one?"
+  @@index([targetResourceId])
 }
 
 model Object {

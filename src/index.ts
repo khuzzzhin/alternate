@@ -3,6 +3,9 @@ import { serverOptions } from './settings.js';
 
 const server = buildServer({
   serverOptions,
+  databaseOptions: {
+    url: String(process.env.DATABASE_URL),
+  },
   minioOptions: {
     host: String(process.env.MINIO_HOST),
     port: Number(process.env.MINIO_PORT),

@@ -358,5 +358,184 @@ describe('Resource service', () => {
         expect(resource.relations?.author?.relations?.department).toMatchObject(departmentResource);
       },
     );
+
+    relationsTest(
+      'Stores references as relation rows and strips them from the payload',
+      async ({ resourceService, authorsCollection, booksCollection, server }) => {
+        const authorResource = await resourceService.createResource({
+          collectionId: authorsCollection.id,
+          payload: { name: 'Test author', email: 'author@example.com', department: 'Test department' },
+        });
+
+        const bookResource = await resourceService.createResource({
+          collectionId: booksCollection.id,
+          payload: { title: 'Test title', description: 'Test description', author: authorResource.id },
+        });
+
+        // The raw database payload contains literals only.
+        const storedBook = await server.database.resource.findUniqueOrThrow({ where: { id: bookResource.id } });
+
+        expect(storedBook.payload).not.toHaveProperty('author');
+        expect(storedBook.payload).toMatchObject({ title: 'Test title', description: 'Test description' });
+
+        // The reference is stored as a relation row.
+        const relations = await server.database.resourceRelation.findMany({
+          where: { resourceId: bookResource.id },
+        });
+
+        expect(relations).toHaveLength(1);
+        expect(relations.at(0)).toMatchObject({ name: 'author', targetResourceId: authorResource.id });
+
+        // The service rehydrates the payload and still exposes the reference.
+        expect(bookResource.payload.author).toEqual(authorResource.id);
+
+        const resource = await resourceService.readResource({
+          resourceId: bookResource.id,
+          relations: ['author'],
+        });
+
+        expect(resource.payload.author).toEqual(authorResource.id);
+        expect(resource.relations?.author).toMatchObject(authorResource);
+      },
+    );
+
+    relationsTest(
+      'Supports reverse lookups by target resource',
+      async ({ resourceService, authorsCollection, booksCollection, server }) => {
+        const authorResource = await resourceService.createResource({
+          collectionId: authorsCollection.id,
+          payload: { name: 'Test author', email: 'author@example.com', department: 'Test department' },
+        });
+
+        const bookResource = await resourceService.createResource({
+          collectionId: booksCollection.id,
+          payload: { title: 'Test title', description: 'Test description', author: authorResource.id },
+        });
+
+        const referencingRelations = await server.database.resourceRelation.findMany({
+          where: { targetResourceId: authorResource.id },
+        });
+
+        expect(referencingRelations.map((relation) => relation.resourceId)).toEqual([bookResource.id]);
+      },
+    );
+
+    relationsTest(
+      'Removes a relation when a reference is set to null',
+      async ({ resourceService, authorsCollection, server, collectionFactory, oneProject }) => {
+        const authorResource = await resourceService.createResource({
+          collectionId: authorsCollection.id,
+          payload: { name: 'Test author', email: 'author@example.com', department: 'Test department' },
+        });
+
+        // Create new books collection with nullable `author` property
+        const booksCollection = await collectionFactory.createCollection({
+          name: 'Books',
+          project: { connect: { id: oneProject.id } },
+          schema: {
+            $schema: 'http://json-schema.org/draft-07/schema#',
+            type: 'object',
+            required: ['title', 'description', 'author'],
+            properties: {
+              title: { type: 'string' },
+              description: { type: 'string' },
+              author: { type: ['string', 'null'], 'x-type': 'resource' },
+            },
+          },
+        });
+
+        const bookResource = await resourceService.createResource({
+          collectionId: booksCollection.id,
+          payload: { title: 'Test title', description: 'Test description', author: authorResource.id },
+        });
+
+        const updatedResource = await resourceService.updateResource(bookResource.id, {
+          payload: { ...bookResource.payload, author: null },
+        });
+
+        const storedBook = await server.database.resource.findUniqueOrThrow({ where: { id: bookResource.id } });
+        const relations = await server.database.resourceRelation.findMany({
+          where: { resourceId: bookResource.id },
+        });
+
+        expect(relations).toHaveLength(0);
+        expect(storedBook.payload.author).toBeNull();
+        expect(updatedResource.payload.author).toBeNull();
+        expect(updatedResource.relations).toBeUndefined();
+      },
+    );
+
+    relationsTest(
+      'Replaces the relation target when the payload changes',
+      async ({ resourceService, authorsCollection, booksCollection, server }) => {
+        const firstAuthor = await resourceService.createResource({
+          collectionId: authorsCollection.id,
+          payload: { name: 'First author', email: 'first@example.com', department: 'Test department' },
+        });
+        const secondAuthor = await resourceService.createResource({
+          collectionId: authorsCollection.id,
+          payload: { name: 'Second author', email: 'second@example.com', department: 'Test department' },
+        });
+
+        const bookResource = await resourceService.createResource({
+          collectionId: booksCollection.id,
+          payload: { title: 'Test title', description: 'Test description', author: firstAuthor.id },
+        });
+
+        await resourceService.updateResource(bookResource.id, {
+          payload: { ...bookResource.payload, author: secondAuthor.id },
+        });
+
+        const relations = await server.database.resourceRelation.findMany({
+          where: { resourceId: bookResource.id },
+        });
+
+        expect(relations).toHaveLength(1);
+        expect(relations.at(0)).toMatchObject({ name: 'author', targetResourceId: secondAuthor.id });
+      },
+    );
+
+    relationsTest(
+      'Allows different relation names to reference the same resource',
+      async ({ resourceService, collectionFactory, oneProject }) => {
+        const authorResource = await resourceService.createResource({
+          collectionId: (
+            await collectionFactory.createCollection({
+              name: 'Authors',
+              project: { connect: { id: oneProject.id } },
+              schema: {
+                $schema: 'http://json-schema.org/draft-07/schema#',
+                type: 'object',
+                properties: { name: { type: 'string' } },
+              },
+            })
+          ).id,
+          payload: { name: 'Test author' },
+        });
+
+        const articleCollection = await collectionFactory.createCollection({
+          name: 'Articles',
+          project: { connect: { id: oneProject.id } },
+          schema: {
+            $schema: 'http://json-schema.org/draft-07/schema#',
+            type: 'object',
+            properties: {
+              author: { type: 'string', 'x-type': 'resource' },
+              editor: { type: 'string', 'x-type': 'resource' },
+            },
+          },
+        });
+
+        const articleResource = await resourceService.createResource({
+          collectionId: articleCollection.id,
+          payload: { author: authorResource.id, editor: authorResource.id },
+        });
+
+        expect(articleResource.payload).toMatchObject({
+          author: authorResource.id,
+          editor: authorResource.id,
+        });
+      },
+    );
   });
 });
