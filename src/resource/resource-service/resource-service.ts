@@ -5,51 +5,22 @@ import { fastifyPlugin } from 'fastify-plugin';
 import { objectService } from '../../storage/object-service/index.js';
 
 import { AJV_OPTIONS } from './constants.js';
+import { resourceReadService } from './resource-read-service/index.js';
 import { resourceTransformService } from './resource-transform-service/index.js';
 import type { ResourceService } from './types.js';
-import {
-  getResourceOutgoingRelationsArgs,
-  RESOURCE_RELATION_IDENTIFIERS_ONLY,
-  splitResourcePayload,
-  validateResourcePayload,
-} from './utils/index.js';
+import { splitResourcePayload, validateResourcePayload } from './utils/index.js';
 
 const resourceService: FastifyPluginAsync = async (fastify) => {
   fastify.register(objectService);
+
   await fastify.register(resourceTransformService);
+  await fastify.register(resourceReadService);
 
   const { transformResource } = fastify.resourceTransformService;
+  const { readResource, readResourceList } = fastify.resourceReadService;
 
   const ajv = new Ajv(AJV_OPTIONS);
   addFormats.default(ajv);
-
-  const readResource: ResourceService['readResource'] = async (params) => {
-    const resource = await fastify.database.resource.findUniqueOrThrow({
-      where: { id: params.resourceId },
-      include: {
-        objects: Boolean(params.include?.objects),
-        outgoingRelations: params.relations?.length
-          ? getResourceOutgoingRelationsArgs()
-          : RESOURCE_RELATION_IDENTIFIERS_ONLY,
-      },
-    });
-
-    return await transformResource({ resource, relations: params.relations });
-  };
-
-  const readResourceList: ResourceService['readResourceList'] = async (params) => {
-    const resources = await fastify.database.resource.findMany({
-      where: { ...params.where, collectionId: params.collectionId },
-      include: {
-        objects: Boolean(params.include?.objects),
-        outgoingRelations: params.relations?.length
-          ? getResourceOutgoingRelationsArgs()
-          : RESOURCE_RELATION_IDENTIFIERS_ONLY,
-      },
-    });
-
-    return await Promise.all(resources.map((resource) => transformResource({ resource, relations: params.relations })));
-  };
 
   const createResource: ResourceService['createResource'] = async (data) => {
     const collection = await fastify.database.collection.findUniqueOrThrow({
