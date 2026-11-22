@@ -5,60 +5,23 @@ import { fastifyPlugin } from 'fastify-plugin';
 import { objectService } from '../../storage/object-service/index.js';
 
 import { AJV_OPTIONS } from './constants.js';
-import type { Resource, ResourceService, ResourceTransformParams } from './types.js';
+import { resourceTransformService } from './resource-transform-service/index.js';
+import type { ResourceService } from './types.js';
 import {
   getResourceOutgoingRelationsArgs,
   RESOURCE_RELATION_IDENTIFIERS_ONLY,
-  rehydrateResourcePayload,
   splitResourcePayload,
   validateResourcePayload,
 } from './utils/index.js';
 
 const resourceService: FastifyPluginAsync = async (fastify) => {
   fastify.register(objectService);
+  await fastify.register(resourceTransformService);
+
+  const { transformResource } = fastify.resourceTransformService;
 
   const ajv = new Ajv(AJV_OPTIONS);
   addFormats.default(ajv);
-
-  const transformRelations = async (params: ResourceTransformParams) => {
-    const { resource, relations: requestedRelations } = params;
-
-    if (!requestedRelations?.length) return undefined;
-
-    const { outgoingRelations } = resource;
-    if (!outgoingRelations?.length) return undefined;
-
-    const relationsObject: Record<string, Resource> = {};
-
-    for (const relation of outgoingRelations) {
-      if (!requestedRelations.includes(relation.name)) continue;
-
-      // The deepest loaded level carries relation identifiers only, so there is nothing to expand there.
-      const { targetResource } = relation;
-      if (!targetResource) continue;
-
-      relationsObject[relation.name] = await transformResource({ ...params, resource: targetResource });
-    }
-
-    return Object.keys(relationsObject).length ? relationsObject : undefined;
-  };
-
-  const transformResource: ResourceService['transformResource'] = async (params) => {
-    const { outgoingRelations, objects: databaseObjects, ...resource } = params.resource;
-
-    const objects = databaseObjects
-      ? await Promise.all(databaseObjects.map(fastify.objectService.transformObject))
-      : undefined;
-
-    const relations = await transformRelations(params);
-
-    return {
-      ...resource,
-      payload: rehydrateResourcePayload(params.resource),
-      objects,
-      relations,
-    };
-  };
 
   const readResource: ResourceService['readResource'] = async (params) => {
     const resource = await fastify.database.resource.findUniqueOrThrow({
