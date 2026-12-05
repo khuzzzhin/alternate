@@ -13,9 +13,16 @@ const database: FastifyPluginAsync<DatabaseOptions> = async (fastify, options) =
     try {
       await prismaClient.$disconnect();
     } catch (error) {
-      console.error(error);
+      fastify.log.error(error);
     }
   });
+
+  try {
+    await prismaClient.$connect();
+  } catch (error) {
+    await prismaClient.$disconnect().catch(() => null);
+    throw error;
+  }
 
   fastify.decorate<typeof prismaClient>('database', prismaClient);
 };
