@@ -177,4 +177,7 @@ dist
 #VSCode
 .vscode
 
+#Zed
+.zed
+
 build
