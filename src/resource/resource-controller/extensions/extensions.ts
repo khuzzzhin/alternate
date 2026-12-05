@@ -8,7 +8,7 @@ import { isResource, isResourceList } from './utils/index.js';
 const extensionsPlugin: FastifyPluginAsync = async (fastify) => {
   const loadExtensions = async () => {
     if (!process.env.EXTENSIONS) {
-      console.info('"EXTENSIONS" environment variable is not set. Skipping extension loading.');
+      fastify.log.info('"EXTENSIONS" environment variable is not set. Skipping extension loading.');
       return null;
     }
 
@@ -17,11 +17,11 @@ const extensionsPlugin: FastifyPluginAsync = async (fastify) => {
     try {
       const extensions: Extension[] = (await import(extensionsFile)).default;
 
-      console.info('Loaded extensions:', extensions.map((e) => e.name).join());
+      fastify.log.info('Loaded extensions: %s', extensions.map((e) => e.name).join());
 
       return extensions;
     } catch (error) {
-      console.error(`Failed to load extensions from ${extensionsFile}:`, error);
+      fastify.log.error(error, `Failed to load extensions from ${extensionsFile}`);
       return null;
     }
   };
