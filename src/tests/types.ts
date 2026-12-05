@@ -1,4 +1,4 @@
-import type { Collection, Prisma, Project, Resource } from '@prisma/client';
+import type { Collection, CollectionSchema, Prisma, Project, Resource } from '@prisma/client';
 import type { UserWithRole } from 'better-auth/plugins/admin';
 import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from 'fastify';
 import type { Client as MinioClient } from 'minio';
@@ -20,13 +20,24 @@ interface UserCredentials {
 
 type InjectWithUserOptions = InjectOptions & ({ userRole: 'user' | 'admin' } | { userCredentials: UserCredentials });
 
+export interface CollectionWithSchema extends Collection {
+  schema: CollectionSchema | null;
+}
+
+export type CollectionFactoryData = (
+  | Omit<Prisma.CollectionCreateInput, 'schema'>
+  | Omit<Prisma.CollectionUncheckedCreateInput, 'schema'>
+) & {
+  schema?: PrismaJson.ResourcePayloadSchema;
+};
+
 export interface Fixtures {
   server: FastifyInstance;
 
   oneProject: Project;
   manyProjects: Project[];
 
-  oneCollection: Collection;
+  oneCollection: CollectionWithSchema;
   manyCollections: Collection[];
   collectionFactory: {
     /**
@@ -34,7 +45,7 @@ export interface Fixtures {
      * @param data - Collection data, defaults to fixture data
      * @returns The created collection
      */
-    createCollection: (data?: Prisma.CollectionCreateInput) => Promise<Collection>;
+    createCollection: (data?: CollectionFactoryData) => Promise<CollectionWithSchema>;
   };
 
   oneResource: Resource;

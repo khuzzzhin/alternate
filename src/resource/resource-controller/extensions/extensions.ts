@@ -1,9 +1,11 @@
 import path from 'node:path';
+import type { Prisma } from '@prisma/client';
 import type { FastifyPluginAsync, preSerializationAsyncHookHandler } from 'fastify';
 import fastifyPlugin from 'fastify-plugin';
-import type { Collection } from '../../../database/types.js';
 import type { Extension, ExtensionsPlugin } from './types.js';
 import { isResource, isResourceList } from './utils/index.js';
+
+type CollectionWithSchema = Prisma.CollectionGetPayload<{ include: { schema: true } }>;
 
 const extensionsPlugin: FastifyPluginAsync = async (fastify) => {
   const loadExtensions = async () => {
@@ -28,17 +30,21 @@ const extensionsPlugin: FastifyPluginAsync = async (fastify) => {
 
   const extensions = await loadExtensions();
 
-  const getExtensions = (collection: Collection) => {
-    if (!extensions || !collection.schema) return null;
+  const getExtensions = (collection: CollectionWithSchema) => {
+    const currentSchema = collection.schema;
+    if (!extensions || !currentSchema) return null;
 
     return extensions.filter((extension) => {
-      return collection.schema?.['x-extensions']?.includes(extension.name);
+      return currentSchema.schema['x-extensions']?.includes(extension.name);
     });
   };
 
   const preSerialization: preSerializationAsyncHookHandler = async (request, reply, data) => {
     if (isResource(data)) {
-      const collection = await reply.server.database.collection.findUniqueOrThrow({ where: { id: data.collectionId } });
+      const collection = await reply.server.database.collection.findUniqueOrThrow({
+        where: { id: data.collectionId },
+        include: { schema: true },
+      });
       const extensions = getExtensions(collection);
 
       if (!extensions) return data;
@@ -52,6 +58,7 @@ const extensionsPlugin: FastifyPluginAsync = async (fastify) => {
     if (isResourceList(data)) {
       const collection = await reply.server.database.collection.findUniqueOrThrow({
         where: { id: data.at(0)?.collectionId },
+        include: { schema: true },
       });
       const extensions = getExtensions(collection);
 

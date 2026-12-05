@@ -38,7 +38,6 @@ export const collectionUpdateSchema = {
   body: T.Object(
     {
       name: T.Optional(T.String({ minLength: 1 })),
-      schema: T.Optional(T.Object({})),
     },
     { additionalProperties: false },
   ),
@@ -47,4 +46,18 @@ export const collectionUpdateSchema = {
 export type CollectionUpdateSchema = {
   Params: Static<(typeof collectionUpdateSchema)['params']>;
   Body: Static<(typeof collectionUpdateSchema)['body']>;
+};
+
+export const collectionSchemaCreateSchema = {
+  params: T.Object({
+    id: T.String({ minLength: 1 }),
+  }),
+  body: T.Object({
+    schema: T.Object({}),
+  }),
+};
+
+export type CollectionSchemaCreateSchema = {
+  Params: Static<(typeof collectionSchemaCreateSchema)['params']>;
+  Body: Static<(typeof collectionSchemaCreateSchema)['body']>;
 };

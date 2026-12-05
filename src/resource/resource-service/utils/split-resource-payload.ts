@@ -1,5 +1,3 @@
-import type { Collection } from '@prisma/client';
-
 type ResourcePayload = PrismaJson.ResourcePayload;
 
 interface ResourceRelationInput {
@@ -21,8 +19,8 @@ function isReferenceProperty(propertySchema: { 'x-type'?: string }) {
 /**
  * Returns the names of the collection schema properties that point at another resource.
  */
-function getResourceReferenceNames(schema: Collection['schema']): string[] {
-  if (!schema?.properties) return [];
+function getResourceReferenceNames(schema: PrismaJson.ResourcePayloadSchema): string[] {
+  if (!schema.properties) return [];
 
   return Object.entries(schema.properties)
     .filter(([, propertySchema]) => isReferenceProperty(propertySchema))
@@ -38,7 +36,7 @@ function getResourceReferenceNames(schema: Collection['schema']): string[] {
  */
 export function splitResourcePayload(
   payload: ResourcePayload,
-  schema: Collection['schema'],
+  schema: PrismaJson.ResourcePayloadSchema,
 ): SplitResourcePayloadResult {
   const referenceNames = new Set(getResourceReferenceNames(schema));
 

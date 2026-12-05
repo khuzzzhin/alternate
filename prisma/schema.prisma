@@ -28,11 +28,29 @@ model Collection {
   name      String     @db.VarChar(64)
   project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   projectId String     @db.Uuid
-  /// [ResourcePayloadSchema]
-  schema    Json?
+
+  /// The schema currently used to validate this collection's resources.
+  schemaId String?           @unique @db.Uuid
+  schema   CollectionSchema? @relation("CurrentCollectionSchema", fields: [schemaId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  /// Every schema ever assigned to this collection, including the current one.
+  schemas   CollectionSchema[] @relation("CollectionSchemas")
   resources Resource[]
 
   @@unique([projectId, name])
+}
+
+model CollectionSchema {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  collection   Collection @relation("CollectionSchemas", fields: [collectionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  collectionId String     @db.Uuid
+  /// [ResourcePayloadSchema]
+  schema       Json
+  createdAt    DateTime   @default(now())
+
+  currentFor Collection? @relation("CurrentCollectionSchema")
+
+  @@index([collectionId])
 }
 
 model Resource {

@@ -93,6 +93,44 @@ describe('Resource creating/updating', () => {
     expect(updatedResource.payload).toEqual(newPayload);
   });
 
+  test('Cannot create resource when collection has no schema', async ({ server, collectionFactory }) => {
+    const collection = await collectionFactory.createCollection();
+
+    const response = await server.inject({
+      url: '/resource',
+      method: 'POST',
+      payload: {
+        collectionId: collection.id,
+        payload: { foo: 'bar' },
+      },
+    });
+
+    const resourcesCount = await server.database.resource.count();
+
+    expect(response.statusCode).toBe(400);
+    expect(resourcesCount).toBe(0);
+  });
+
+  test('Cannot update resource when collection has no schema', async ({
+    server,
+    collectionFactory,
+    resourceFactory,
+  }) => {
+    const collection = await collectionFactory.createCollection();
+    const resource = await resourceFactory.createResource(collection, { foo: 'bar' });
+
+    const response = await server.inject({
+      url: `/resource/${resource.id}`,
+      method: 'PATCH',
+      payload: { payload: { foo: 'baz' } },
+    });
+
+    const storedResource = await server.database.resource.findUniqueOrThrow({ where: { id: resource.id } });
+
+    expect(response.statusCode).toBe(400);
+    expect(storedResource.payload).toEqual({ foo: 'bar' });
+  });
+
   test('Cannot move resource to other collection by changing collectionId', async ({
     server,
     oneProject,

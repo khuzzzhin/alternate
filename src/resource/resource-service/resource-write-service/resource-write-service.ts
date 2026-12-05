@@ -4,7 +4,12 @@ import type { FastifyPluginAsync } from 'fastify';
 import { fastifyPlugin } from 'fastify-plugin';
 import { AJV_OPTIONS } from '../constants.js';
 import type { ResourceService } from '../types.js';
-import { splitResourcePayload, validateResourcePayload } from '../utils/index.js';
+import {
+  assertResourceSchema,
+  getResourceSchema,
+  splitResourcePayload,
+  validateResourcePayload,
+} from '../utils/index.js';
 import type { ResourceWriteService } from './types.js';
 
 const resourceWriteService: FastifyPluginAsync = async (fastify) => {
@@ -16,11 +21,15 @@ const resourceWriteService: FastifyPluginAsync = async (fastify) => {
   const createResource: ResourceService['createResource'] = async (data) => {
     const collection = await fastify.database.collection.findUniqueOrThrow({
       where: { id: data.collectionId },
+      include: { schema: true },
     });
 
-    validateResourcePayload(ajv, collection.schema, data.payload);
+    assertResourceSchema(collection);
+    const schema = getResourceSchema(collection);
 
-    const { payload, relations } = splitResourcePayload(data.payload, collection.schema);
+    validateResourcePayload(ajv, schema, data.payload);
+
+    const { payload, relations } = splitResourcePayload(data.payload, schema);
 
     const createdResource = await fastify.database.resource.create({
       data: {
@@ -37,14 +46,16 @@ const resourceWriteService: FastifyPluginAsync = async (fastify) => {
   const updateResource: ResourceService['updateResource'] = async (resourceId, data) => {
     const resource = await fastify.database.resource.findUniqueOrThrow({
       where: { id: resourceId },
-      include: { collection: true },
+      include: { collection: { include: { schema: true } } },
     });
 
     const collection = resource.collection;
+    assertResourceSchema(collection);
+    const schema = getResourceSchema(collection);
 
-    validateResourcePayload(ajv, collection.schema, data.payload);
+    validateResourcePayload(ajv, schema, data.payload);
 
-    const { payload, relations } = splitResourcePayload(data.payload, collection.schema);
+    const { payload, relations } = splitResourcePayload(data.payload, schema);
 
     // Relation rows are the single source of truth: replace them wholesale instead of
     // reconciling them against the payload.

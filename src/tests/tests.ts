@@ -11,7 +11,7 @@ import type { FastifyInstance } from 'fastify';
 import { Client as MinioClient } from 'minio';
 import { inject, test as testBase } from 'vitest';
 import { buildServer } from '../build-server.js';
-import type { Fixtures } from './types.js';
+import type { CollectionFactoryData, Fixtures } from './types.js';
 
 export let server: FastifyInstance | null = null;
 
@@ -63,8 +63,26 @@ export const test = testBase.extend<Fixtures>({
   },
 
   oneCollection: async ({ server, oneProject }, use) => {
-    const collection = await server.database.collection.create({
-      data: { name: 'Test collection', projectId: oneProject.id },
+    const collection = await server.database.$transaction(async (transaction) => {
+      const collection = await transaction.collection.create({
+        data: {
+          name: 'Test collection',
+          projectId: oneProject.id,
+        },
+      });
+
+      const schema = await transaction.collectionSchema.create({
+        data: {
+          collectionId: collection.id,
+          schema: { type: 'object', properties: {} },
+        },
+      });
+
+      return await transaction.collection.update({
+        where: { id: collection.id },
+        data: { schemaId: schema.id },
+        include: { schema: true },
+      });
     });
 
     await use(collection);
@@ -93,11 +111,30 @@ export const test = testBase.extend<Fixtures>({
 
   collectionFactory: async ({ server, oneProject }, use) => {
     const createCollection: Fixtures['collectionFactory']['createCollection'] = async (data) => {
-      return await server.database.collection.create({
-        data: data || {
-          name: faker.string.alpha(8),
-          projectId: oneProject.id,
-        },
+      const input: CollectionFactoryData = data ?? {
+        name: faker.string.alpha(8),
+        projectId: oneProject.id,
+      };
+
+      const { schema, ...collectionData } = input;
+
+      return await server.database.$transaction(async (transaction) => {
+        const collection = await transaction.collection.create({
+          data: collectionData,
+          include: { schema: true },
+        });
+
+        if (!schema) return collection;
+
+        const collectionSchema = await transaction.collectionSchema.create({
+          data: { collectionId: collection.id, schema },
+        });
+
+        return await transaction.collection.update({
+          where: { id: collection.id },
+          data: { schemaId: collectionSchema.id },
+          include: { schema: true },
+        });
       });
     };
 

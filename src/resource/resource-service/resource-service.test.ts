@@ -1,7 +1,7 @@
 import { faker } from '@faker-js/faker';
-import type { Collection } from '@prisma/client';
 import { describe, expect } from 'vitest';
 import { test as testBase } from '../../tests/index.js';
+import type { CollectionWithSchema } from '../../tests/types.js';
 import resourceService from './resource-service.js';
 import type { ResourceService } from './types.js';
 
@@ -10,8 +10,8 @@ interface Fixtures {
 }
 
 interface ResourceRelationFixtures {
-  authorsCollection: Collection;
-  booksCollection: Collection;
+  authorsCollection: CollectionWithSchema;
+  booksCollection: CollectionWithSchema;
 }
 
 const test = testBase.extend<Fixtures>({
@@ -115,6 +115,30 @@ describe('Resource service', () => {
           payload: RESOURCE_VALID_PAYLOAD,
         }),
       ).resolves.toMatchObject({ payload: RESOURCE_VALID_PAYLOAD });
+    });
+  });
+
+  describe('Resource without collection schema', () => {
+    test('Cannot create a resource', async ({ collectionFactory, resourceService }) => {
+      const collection = await collectionFactory.createCollection();
+
+      await expect(
+        resourceService.createResource({
+          collectionId: collection.id,
+          payload: { foo: 'bar' },
+        }),
+      ).rejects.toMatchObject({ name: 'CollectionSchemaMissingError', statusCode: 400 });
+    });
+
+    test('Cannot update a resource', async ({ collectionFactory, resourceFactory, resourceService }) => {
+      const collection = await collectionFactory.createCollection();
+      const resource = await resourceFactory.createResource(collection, { foo: 'bar' });
+
+      await expect(
+        resourceService.updateResource(resource.id, {
+          payload: { foo: 'baz' },
+        }),
+      ).rejects.toMatchObject({ name: 'CollectionSchemaMissingError', statusCode: 400 });
     });
   });
 
@@ -270,20 +294,25 @@ describe('Resource service', () => {
           ru: { title: 'Книга' },
         });
 
-        // Update the Books collection schema to add a new relation field
-        await server.database.collection.update({
-          where: { id: booksCollection.id },
-          data: {
-            ...booksCollection,
+        // Create a new version of the Books collection schema that adds a relation field
+        const booksSchema = booksCollection.schema?.schema;
+        if (!booksSchema) throw new Error('Expected the Books collection to have a schema');
+
+        const schemaResponse = await server.inject({
+          method: 'post',
+          url: `/collection/${booksCollection.id}/schema`,
+          payload: {
             schema: {
-              ...booksCollection.schema,
+              ...booksSchema,
               properties: {
-                ...booksCollection.schema.properties,
+                ...booksSchema.properties,
                 translation: { type: 'string', 'x-type': 'resource' },
               },
             },
           },
         });
+
+        expect(schemaResponse.statusCode).toBe(201);
 
         // Update the book to include the new translation relation
         await resourceService.updateResource(bookResource.id, {
@@ -311,20 +340,27 @@ describe('Resource service', () => {
         // Create a department resource that will be referenced as a nested relation
         const departmentResource = await resourceFactory.createResource(oneCollection, { name: 'Test department' });
 
-        // Update the Authors collection schema to change the 'department' field from string to resource relation
-        // This enables linking authors to department resources instead of just storing department names
-        await server.database.collection.update({
-          where: { id: authorsCollection.id },
-          data: {
+        // Create a new version of the Authors collection schema that changes the 'department'
+        // field from a string to a resource relation. This enables linking authors to
+        // department resources instead of just storing department names.
+        const authorsSchema = authorsCollection.schema?.schema;
+        if (!authorsSchema) throw new Error('Expected the Authors collection to have a schema');
+
+        const schemaResponse = await server.inject({
+          method: 'post',
+          url: `/collection/${authorsCollection.id}/schema`,
+          payload: {
             schema: {
-              ...authorsCollection.schema,
+              ...authorsSchema,
               properties: {
-                ...authorsCollection.schema.properties,
+                ...authorsSchema.properties,
                 department: { type: 'string', 'x-type': 'resource' },
               },
             },
           },
         });
+
+        expect(schemaResponse.statusCode).toBe(201);
 
         // Create an author resource that references the department by ID (nested relation)
         const authorResource = await resourceService.createResource({
