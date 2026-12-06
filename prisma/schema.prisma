@@ -33,6 +33,10 @@ model Collection {
   schemaId String?           @unique @db.Uuid
   schema   CollectionSchema? @relation("CurrentCollectionSchema", fields: [schemaId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
+  /// [ResourcePayloadSchema]
+  /// @deprecated Kept for the legacy schema backfill; remove in the follow-up migration.
+  legacySchema Json? @map("schema")
+
   /// Every schema ever assigned to this collection, including the current one.
   schemas   CollectionSchema[] @relation("CollectionSchemas")
   resources Resource[]
