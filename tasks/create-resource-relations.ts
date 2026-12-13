@@ -1,8 +1,9 @@
 #!/usr/bin/env -S npx tsx
 
 /**
- * @file This file contains an one-off task that creates resource relation
- * for each payload property with uuid value
+ * @file Creates resource relation rows for each payload property with a UUID value.
+ *
+ * No longer applicable after reference identifiers were removed from `Resource.payload`.
  */
 
 import { PrismaClient } from '@prisma/client';

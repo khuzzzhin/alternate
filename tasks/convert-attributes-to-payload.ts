@@ -1,9 +1,11 @@
 #!/usr/bin/env -S npx tsx
 
-// @ts-nocheck ("Resource" model doesnt have "attributes" anymore)
+// @ts-nocheck -- "Resource" model no longer has "attributes"
 
 /**
- * @file This file contains an one-off task that converts resource `attributes` to `payload`.
+ * @file Converts resource `attributes` to `payload`.
+ *
+ * No longer runnable after `Resource.attributes` was removed.
  */
 
 import { PrismaClient } from '@prisma/client';

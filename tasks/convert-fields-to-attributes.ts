@@ -1,9 +1,11 @@
 #!/usr/bin/env -S npx tsx
 
-// @ts-nocheck ("Resource" model doesnt have "fields" anymore)
+// @ts-nocheck -- "Resource" model no longer has "fields"
 
 /**
- * @file This file contains an one-off task that converts data of resource `fields` to `attributes`.
+ * @file Converts resource `fields` to `attributes`.
+ *
+ * No longer runnable after `Resource.fields` was removed.
  */
 
 import { AttributeType, type Prisma, PrismaClient } from '@prisma/client';

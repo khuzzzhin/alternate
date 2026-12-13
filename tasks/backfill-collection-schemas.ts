@@ -1,10 +1,11 @@
 #!/usr/bin/env -S npx tsx
 
+// @ts-nocheck -- references the removed legacy schema field
+
 /**
  * @file Backfills CollectionSchema rows from the legacy Collection.schema field.
  *
- * Run after applying the migration that adds CollectionSchema and Collection.schemaId, and
- * before deploying the version that reads the current schema as a relation.
+ * No longer runnable after the legacy schema column was dropped.
  */
 
 import { PrismaClient } from '@prisma/client';
